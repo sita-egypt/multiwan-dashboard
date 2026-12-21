@@ -76,6 +76,7 @@ Everything has a default, so a config file is optional. To set your own line nam
 | `allow` | gateway's /24 | Who may open the page. |
 | `infra` | none | Known network gear by MAC address, shown as the **Network** group and never marked new. |
 
+> **Let Claude do it.** The [multiwan-dashboard-skill](https://github.com/sita-egypt/multiwan-dashboard-skill) repo has a Claude Code skill that asks about your internet lines, measures each one, writes this `config.json` and tunes the W30E to match. See [Setup assistant](#setup-assistant-claude-skill).
 **Set `down` and `up` to the real speed of each line.** The bars and the "line is full" warning are measured against those numbers. Test each line on its own (for example by pinning one PC to it in the gateway's Multi-WAN policy) and use the result, not the plan on the invoice.
 
 ### Options
@@ -107,6 +108,16 @@ Everything has a default, so a config file is optional. To set your own line nam
 - **Stays local.** History is kept in memory for one hour. Names and types you set are saved to `%LOCALAPPDATA%\MultiWAN-Dashboard\device-labels.json`. The log is `dashboard.log` in the same folder.
 - **Other PCs can look but not touch.** Any PC in the allowed network can open `http://<dashboard PC's IP>:8088` for a read-only view. Only the dashboard PC can stop it, resume it or rename devices. The page has no login, so do not expose the port beyond a network you trust.
 
+## Setup assistant (Claude skill)
+
+[multiwan-dashboard-skill](https://github.com/sita-egypt/multiwan-dashboard-skill) is a [Claude Code](https://claude.com/claude-code) skill built for this dashboard. Install it, then ask Claude in plain words, for example "set up my W30E and the dashboard, I have two VDSL lines and one 4G router". It will:
+
+- ask what lines and modems you really have,
+- measure each line on its own,
+- write `config.json` (names, measured capacities, modem addresses, VIP range, network gear),
+- propose and, with your approval, apply matching W30E settings: line speeds, load balancing, link detection, DHCP, address reservations and limits.
+
+You type all passwords yourself, and nothing on the router changes without your yes.
 ## Troubleshooting
 
 | You see | What it means |
