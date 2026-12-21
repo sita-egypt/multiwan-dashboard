@@ -482,7 +482,8 @@ function render(){
   live.innerHTML = `<span class="dot ${stale ? 'stale' : ''}"></span><span class="num">${STATE.paused ? 'Paused' : 'Updated ' + (age < 5 ? 'now' : age < 60 ? age + ' s ago' : Math.round(age/60) + ' min ago')}</span>`;
   live.dataset.tip = `Refreshes every ${s.pollSeconds} s from ${s.router.host}`;
   $('#uptime').textContent = 'Uptime ' + (s.router.uptime || '—').replace(/(\d+)h(\d+)m\d+s/, '$1h $2m');
-  $('#routerline').textContent = [s.router.model, s.router.place, s.router.firmware].filter(Boolean).join(' · ');
+  const model = (s.router.model || '').replace(/^W30E\s*V?/i, 'Tenda W30E V');   // "W30EV2.0" -> "Tenda W30E V2.0"
+  $('#routerline').textContent = [model || 'Tenda W30E', s.router.place, s.router.firmware && 'firmware ' + s.router.firmware].filter(Boolean).join(' · ');
 
   const H = STATE.history || [];
   const probs = s.problems || [];

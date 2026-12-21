@@ -4,7 +4,7 @@ A live, read-only dashboard for a small office or home network that bonds severa
 
 ![Multi-WAN Dashboard showing sample data: download and upload totals, per-line DSL and 4G health, a one-hour history chart and the top users](docs/dashboard.png)
 
-*Screenshot taken in demo mode (`python collector.py --demo`): the data is made up.*
+*Full-page screenshot in demo mode (`python collector.py --demo`): the data is made up. The header shows the router model and firmware the dashboard reads.*
 
 ## What it shows
 
@@ -23,7 +23,7 @@ A live, read-only dashboard for a small office or home network that bonds severa
 
 | Part | What it is | Used for |
 |---|---|---|
-| Gateway | Tenda W30E (V2.0, firmware V16.01) | Line status, clients and speeds |
+| Gateway | **Tenda W30E V2.0** (multi-WAN router, firmware V16.01.0.1) | Line status, clients and speeds |
 | DSL modems (optional) | Huawei EchoLife, tested on the DN8245V-56 | DSL sync, SNR, uptime |
 | 4G router (optional) | Huawei LTE router with the Flybox/B-series web API | 4G signal and usage |
 | PC | Windows, Python 3.9 or newer | Runs the dashboard |
