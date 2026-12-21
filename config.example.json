@@ -1,0 +1,23 @@
+{
+  "gateway": "192.168.1.1",
+
+  "lines": {
+    "1": { "name": "Fibre A", "kind": "VDSL", "down": 40.0, "up": 10.0, "dsl": "192.168.0.1" },
+    "2": { "name": "Fibre B", "kind": "VDSL", "down": 40.0, "up": 10.0, "dsl": "192.168.2.1" },
+    "3": { "name": "4G backup", "kind": "4G", "down": 20.0, "up": 10.0 }
+  },
+
+  "lte": [
+    { "host": "192.168.8.1", "name": "4G backup" }
+  ],
+
+  "vip_range": [240, 250],
+  "office_up_limit_mbps": 5.0,
+  "guest_prefix": "192.168.168.",
+  "allow": "192.168.1.0/24",
+
+  "infra": {
+    "AA:BB:CC:00:11:22": "Hall access point",
+    "AA:BB:CC:00:11:33": "Lobby camera"
+  }
+}

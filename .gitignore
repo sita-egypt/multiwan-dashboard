@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.log
+# Passwords are saved DPAPI-encrypted in %LOCALAPPDATA%\MultiWAN-Dashboard, never here.
+# These are a guard in case one is ever copied into the folder.
+*-password.bin
+*.cfg
+.env
+graphify-out/

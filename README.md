@@ -1,0 +1,135 @@
+# Multi-WAN Dashboard
+
+A live, read-only dashboard for a small office or home network that bonds several internet lines through a **Tenda W30E** multi-WAN router. It shows, on one dark page, how full each line is, whether the DSL and 4G links are healthy, and which device is using the bandwidth.
+
+![Multi-WAN Dashboard showing sample data: download and upload totals, per-line DSL and 4G health, a one-hour history chart and the top users](docs/dashboard.png)
+
+*Screenshot taken in demo mode (`python collector.py --demo`): the data is made up.*
+
+## What it shows
+
+- **Download and upload totals** against the combined capacity of your lines, refreshed every 2 seconds, with a sparkline for each.
+- **Per-line health (ISP speed card)**
+  - DSL lines: live sync rate, maximum attainable rate, noise margin (SNR), uptime and resyncs, read from each DSL modem once a minute. A download bar and a thinner upload bar show how full the line is.
+  - 4G line: live rate, signal strength (RSRP, RSRQ, SINR) and data used this session and this month, read from the 4G router.
+  - Each line name links to that router's admin page and opens it in a new tab.
+- **History chart**: one line per internet line for the last hour, switchable between download and upload.
+- **Top users** and **All devices**: every client with IP, group, connection type (wired, 2.4 GHz, 5 GHz), speed, data and sessions. Filter by group (All, Office, Guest, VIP, Network), show or hide offline devices, and press `/` to search.
+- **Device names and types**: give any device a name and a type icon (phone, tablet, laptop, desktop, TV, camera, printer, network). Names are saved on the dashboard PC, never written to the router.
+- **New and you marks**: a gold "new" mark on devices you have not confirmed yet, and a "you" mark on the device you are browsing from.
+- **Problems flagged on the row they belong to**: a line that is offline or full, a device hogging upload, weak 4G signal, DSL resyncs or low noise margin, and traffic that bypasses the gateway.
+
+## What you need
+
+| Part | What it is | Used for |
+|---|---|---|
+| Gateway | Tenda W30E (V2.0, firmware V16.01) | Line status, clients and speeds |
+| DSL modems (optional) | Huawei EchoLife, tested on the DN8245V-56 | DSL sync, SNR, uptime |
+| 4G router (optional) | Huawei LTE router with the Flybox/B-series web API | 4G signal and usage |
+| PC | Windows, Python 3.9 or newer | Runs the dashboard |
+
+There is nothing to install: the dashboard uses the Python standard library only. It was developed and tested on Windows 11. Saving passwords uses Windows DPAPI, so on other systems pass the gateway password with the `W30E_PASSWORD` environment variable (DSL reading needs the saved-password store and has not been tried off Windows).
+
+If you have different hardware, the gateway part (the `W30E` class in `collector.py`) is the piece to replace.
+
+## Quick start
+
+```powershell
+git clone https://github.com/sita-egypt/multiwan-dashboard.git
+cd multiwan-dashboard
+python collector.py --demo      # sample data on http://127.0.0.1:8089, no routers needed
+python collector.py             # the real thing on http://127.0.0.1:8088
+```
+
+On the first real start the dashboard asks for the gateway admin password, then for each DSL modem's password. Each is saved encrypted with Windows DPAPI in `%LOCALAPPDATA%\MultiWAN-Dashboard\`, so only the same Windows user on the same PC can read it. Nothing secret is ever written to the project folder.
+
+For everyday use, double-click `dashboard.pyw` (no console window) or use the command below.
+
+### The `wandash` command
+
+`wandash.cmd` starts the dashboard from any folder (or opens it if it is already running):
+
+```
+wandash            start (or open) the dashboard
+wandash stop       stop it
+wandash console    run it in this window and show the log
+```
+
+Put a tiny shim on your `PATH`, for example `%USERPROFILE%\.local\bin\wandash.cmd`:
+
+```bat
+@call "C:\path\to\multiwan-dashboard\wandash.cmd" %*
+```
+
+## Configuration
+
+Everything has a default, so a config file is optional. To set your own line names, measured speeds and addresses, copy `config.example.json` to `%LOCALAPPDATA%\MultiWAN-Dashboard\config.json` (or point `DASH_CONFIG` at another file) and edit it.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `gateway` | `192.168.1.1` | The W30E's address. Its /24 is treated as the LAN. |
+| `lines` | WAN 1, WAN 2 (VDSL), 4G | Per line `1`, `2`, `3`: `name`, `kind`, `down` and `up` (Mbps), and `dsl` (the DSL modem's address, if you want its sync data). |
+| `lte` | `192.168.8.1` | 4G router address(es), each `{"host", "name"}`. List two when you swap routers in and out: the one that answers is used and shown under its own name. |
+| `vip_range` | none | Last octets of a no-limit group, for example `[240, 250]`. |
+| `office_up_limit_mbps` | `0` | The per-device upload cap you set on the gateway (shown for reference). `0` means none. |
+| `guest_prefix` | `192.168.168.` | Addresses that count as the guest network (the W30E default). |
+| `allow` | gateway's /24 | Who may open the page. |
+| `infra` | none | Known network gear by MAC address, shown as the **Network** group and never marked new. |
+
+**Set `down` and `up` to the real speed of each line.** The bars and the "line is full" warning are measured against those numbers. Test each line on its own (for example by pinning one PC to it in the gateway's Multi-WAN policy) and use the result, not the plan on the invoice.
+
+### Options
+
+| Command | What it does |
+|---|---|
+| `python collector.py --check` | One reading, printed as JSON, then exits |
+| `python collector.py --demo` | Sample data on port 8089, no routers needed |
+| `python collector.py --forget-password dsl1` | Forgets a saved password (`w30e`, `dsl1`, `dsl2` or `all`) |
+| `python dsl_router.py 192.168.0.1` | Tests a DSL modem login and prints its figures |
+| `python make_icon.py` | Rebuilds `dashboard.ico` |
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `W30E_HOST` | `192.168.1.1` | Gateway address (overrides `config.json`) |
+| `W30E_PASSWORD` | none | Gateway password, instead of the prompt or saved file |
+| `LTE_HOST` | `192.168.8.1` | 4G router address(es), comma separated |
+| `DASH_PORT` | `8088` | Web port |
+| `DASH_POLL_S` | `2` | Seconds between readings |
+| `DASH_BIND` | `0.0.0.0` | Use `127.0.0.1` to keep the page on this PC only |
+| `DASH_ALLOW` | gateway's /24 | Network allowed to view the page |
+| `DASH_RENEW_S` | `1140` | Seconds before the dashboard renews its gateway login |
+| `DASH_CONFIG` | app folder | Path to a `config.json` |
+
+## How it works
+
+- **Read-only.** Only calls whose names start with `get` (plus the login) are ever sent to the gateway. DSL modems are read through their status page and logged out of again. The 4G router is read with its anonymous token API.
+- **One admin login at a time.** The W30E allows a single admin session and ends it 20 minutes after login, so the dashboard logs in again just before that. If you open the gateway's own admin page, the dashboard pauses and shows **Resume**.
+- **Stays local.** History is kept in memory for one hour. Names and types you set are saved to `%LOCALAPPDATA%\MultiWAN-Dashboard\device-labels.json`. The log is `dashboard.log` in the same folder.
+- **Other PCs can look but not touch.** Any PC in the allowed network can open `http://<dashboard PC's IP>:8088` for a read-only view. Only the dashboard PC can stop it, resume it or rename devices. The page has no login, so do not expose the port beyond a network you trust.
+
+## Troubleshooting
+
+| You see | What it means |
+|---|---|
+| **Paused** banner | Someone opened the gateway's admin page. Close it and click **Resume** on the dashboard PC. |
+| **Password changed** on a line | A DSL modem rejected the saved password. Click **Stop**, start the dashboard again and enter the new one. |
+| **Not read** or **No password** on a line | The modem is unreachable or has no saved password. Check the `dsl` address in `config.json`. |
+| A device is marked **new** again and again | Phones with a private (randomized) Wi-Fi address get a new MAC address from time to time. Turn off the private address for your network on those phones. |
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `collector.py` | Polls the routers and serves the page and `/api/state` |
+| `index.html` | The dashboard page |
+| `dsl_router.py` | Reads DSL status from Huawei DSL modems |
+| `secret_store.py` | DPAPI-encrypted password storage |
+| `dashboard.pyw` | Launcher without a console window |
+| `start-dashboard.cmd`, `wandash.cmd` | Launchers with a console, and the global command |
+| `config.example.json` | Template for `config.json` |
+| `make_icon.py`, `dashboard.ico` | App icon |
+| `docs/dashboard.png` | Screenshot used above |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

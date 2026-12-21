@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-WAN Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23181622'/%3E%3Cg fill='none' stroke-width='8'%3E%3Cpath d='M21.5 50.19A21 21 0 0 1 11.32 28.35' stroke='%23f5bd3c'/%3E%3Cpath d='M51.73 39.18A21 21 0 0 1 24.82 51.73' stroke='%2345c9d8'/%3E%3Cpath d='M12.27 24.82A21 21 0 0 1 39.18 12.27' stroke='%23e5484d'/%3E%3Cpath d='M42.5 13.81A21 21 0 0 1 50.19 42.5' stroke='%23a07cf0'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='9' fill='%23f3f3f5'/%3E%3C/svg%3E">
+<link rel="alternate icon" href="/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<!--
+  Design notes (dashboard-design skill):
+  Question: is the internet OK right now, and who is using it?
+  Numbers: total down/up vs measured capacity, lines up, devices online, 4G signal.
+  Problem rules (computed by collector.py): line offline; line >85% of capacity for 30 s;
+  one device uploading >3 Mbps for 30 s; a 4G router uploading >2 Mbps that never passed the W30E;
+  4G signal <=2/5. Each problem is flagged on its own row (line or device), not in a sentence list.
+  Deviation: KPI cards only report (monitoring screen), the history chart sits below the line view.
+  Colour: each internet line, connection type and device group gets its own colour,
+  in purple, teal and gold, instead of intensities of one hue. Coral
+  marks problems, with a ▲ marker and a chip so they stay findable without colour.
+-->
+<style>
+/* Dark only (by design): one palette, no light theme and no theme switch. */
+:root{
+  --page:#0b0b12;--card:#14141c;--soft:#1d1d27;--ink:#f3f3f5;--ink2:#c4c4ca;--muted:#8c8c95;
+  /* palette: purple, teal, gold, coral */
+  --pal-purple:#a07cf0;--pal-teal:#45c9d8;--pal-gold:#f5bd3c;--pal-coral:#ff6b6b;
+  --line:rgb(255 255 255/.08);--line-strong:rgb(255 255 255/.16);--accent:var(--pal-purple);--on-accent:#fff;
+  --up:#34c48b;--down:var(--pal-coral);--warn:var(--pal-coral);--tip:#2a2f45;--live:#12a150;
+  --shadow:0 1px 2px rgb(0 0 0/.3),0 1px 1px rgb(0 0 0/.2);
+  /* categorical colours: internet lines, connection types, device groups (all from the logo) */
+  --wan1:var(--pal-purple);--wan2:var(--pal-teal);--lte:var(--pal-gold);
+  --c5:var(--pal-purple);--c24:var(--pal-teal);--cwired:var(--pal-gold);
+  --g-office:var(--pal-purple);--g-vip:var(--pal-gold);--g-guest:var(--pal-teal);--g-net:#8f919c;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-feature-settings:"tnum";-webkit-font-smoothing:antialiased}
+.wrap{max-width:1640px;margin:0 auto;padding:20px max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left));display:grid;gap:16px}
+.num{font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:600;margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--line);background:var(--card);border-radius:999px;font-size:13px;color:var(--ink2);box-shadow:var(--shadow)}
+button.pill{cursor:pointer;font:inherit}
+button.pill:hover{background:var(--soft)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 20%,transparent)}
+.dot.stale{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 22%,transparent)}
+.dot.off{background:var(--muted);box-shadow:none}
+.note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);background:color-mix(in srgb,var(--warn) 12%,var(--card));font-size:13px}
+.note.sample{border-color:color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 8%,var(--card))}
+.btn{height:30px;padding:0 12px;border-radius:8px;border:0;background:var(--accent);color:var(--on-accent);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.btn:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:18px 20px;min-width:0}
+.card h2{font-size:15px;font-weight:600;margin:0}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;min-height:30px}
+/* KPI strip */
+/* KPI boxes fill the left of row 1: Download + Upload wide on top, three boxes below */
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;align-content:stretch}
+.kpis > .kpi{grid-column:span 2}
+.kpis > .kpi:nth-child(-n+2){grid-column:span 3}
+.kpis > .kpi:nth-child(-n+2) .val{font-size:38px}
+.kpis > .kpi:nth-child(-n+2) svg.spark{height:56px}
+.kpi{display:grid;gap:4px;align-content:start}
+.kpi .lab{display:flex;justify-content:space-between;align-items:center;color:var(--ink2);font-size:13px}
+.ico{width:26px;height:26px;border-radius:8px;background:var(--soft);display:grid;place-items:center;color:var(--ink2)}
+.ico svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.kpi .val{font-size:30px;font-weight:600;letter-spacing:-.03em;line-height:1.15}
+.kpi .val small{font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0;margin-left:4px}
+.kpi .base{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.kpi svg.spark{width:100%;height:30px;display:block;margin-top:4px}
+.kpi.warn .val{color:var(--warn)}
+.kpi.bad .val{color:var(--down)}
+/* grid */
+.row{display:grid;gap:16px}
+.r-main{grid-template-columns:7fr 5fr}
+.r-2{grid-template-columns:7fr 5fr}
+/* line rows */
+.lines{display:grid;gap:4px}
+.lrow{display:grid;grid-template-columns:150px 1fr 1fr 120px;gap:18px;align-items:center;padding:12px 10px;border-radius:12px}
+.lrow+.lrow{border-top:1px solid var(--line);border-radius:0}
+.lrow.flag{background:color-mix(in srgb,var(--warn) 9%,transparent);border-radius:12px;border-top-color:transparent}
+.lrow.offline{background:color-mix(in srgb,var(--down) 7%,transparent);border-radius:12px;border-top-color:transparent}
+.lname{display:grid;gap:3px}
+.lname b{font-weight:500;font-size:15px}
+.lname span{font-size:12px;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--soft);color:var(--ink2)}
+.chip.ok{background:color-mix(in srgb,var(--up) 12%,transparent);color:var(--up)}
+.chip.warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:color-mix(in srgb,var(--warn) 55%,var(--ink))}
+.chip.bad{background:color-mix(in srgb,var(--down) 14%,transparent);color:var(--down)}
+.chip.vip{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.bullet{display:grid;gap:5px}
+.bullet .top{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.bullet .top b{font-size:15px;color:var(--ink);font-weight:500}
+.btrack{position:relative;height:16px;border-radius:5px;background:linear-gradient(90deg,var(--soft) 0 60%,color-mix(in srgb,var(--ink) 9%,var(--soft)) 60% 85%,color-mix(in srgb,var(--ink) 16%,var(--soft)) 85%)}
+.bbar{position:absolute;left:0;top:5px;height:6px;border-radius:3px;background:var(--accent);transition:width .4s}
+.bullet.hot .bbar{background:var(--warn)}
+.btick{position:absolute;top:2px;bottom:2px;width:2px;background:var(--ink2);border-radius:1px}
+.lspark{width:120px;height:34px}
+.cdot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px;flex:none}
+/* ranked list */
+.seg{display:inline-flex;background:var(--soft);border-radius:9px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;font:500 12px Inter,system-ui,sans-serif;color:var(--ink2);padding:5px 10px;border-radius:7px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.rank{display:grid}
+.rrow{position:relative;display:grid;grid-template-columns:1fr auto 56px;gap:10px;align-items:center;height:44px;padding:0 10px 6px;border-radius:8px}
+.rrow:hover{background:color-mix(in srgb,var(--soft) 60%,transparent)}
+.rrow .nm{display:flex;align-items:center;gap:8px;min-width:0}
+.rrow .nm span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .v{text-align:right;font-weight:500}
+.rrow .p{text-align:right;color:var(--muted);font-size:12px}
+.rrow .bar{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px;background:var(--line)}
+.rrow .bar i{display:block;height:100%;border-radius:2px;background:var(--accent);opacity:.75}
+.rrow.flag .bar i{background:var(--warn);opacity:1}
+.rhead{display:grid;grid-template-columns:1fr auto 56px;gap:10px;padding:0 10px 6px;font-size:12px;color:var(--muted)}
+.rhead span:nth-child(n+2){text-align:right}
+.av{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:600;flex:none;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.av.g{background:var(--soft);color:var(--ink2)}
+/* chart */
+svg.chart{width:100%;height:230px;display:block;touch-action:pan-y}
+.axis{fill:var(--muted);font-size:11px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+/* devices breakdown */
+.sharebar{display:flex;gap:4px;height:10px;margin:10px 0 8px}
+.sharebar span{border-radius:5px;min-width:6px}
+.slegend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2)}
+.slegend b{color:var(--ink);font-weight:500;margin-left:4px}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.mini div{background:var(--soft);border-radius:12px;padding:10px 12px;display:grid;gap:2px}
+.mini span{font-size:12px;color:var(--muted)}
+.mini b{font-size:18px;font-weight:500}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px;vertical-align:-2px}
+.bars i{width:4px;border-radius:1px;background:var(--line-strong)}
+.bars i.on{background:var(--ink2)}
+/* ISP speed */
+.isp{display:grid}
+.irow{display:grid;gap:6px;padding:12px 4px}
+.irow+.irow{border-top:1px solid var(--line)}
+.irow .h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.irow .h b{font-weight:500;font-size:15px}
+.irow .h .sp{flex:1}
+.irow .big{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.irow .big span{font-size:24px;font-weight:600;letter-spacing:-.02em}
+.irow .big small{font-size:12px;color:var(--muted);font-weight:400;margin-left:3px}
+.irow .facts{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.irow .facts .bad{color:var(--warn);font-weight:500}
+.usebar{position:relative;height:6px;border-radius:3px;background:var(--line)}
+.usebar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.ubs{display:grid;gap:4px}
+.usebar.up{height:4px}
+.usebar.up i{opacity:.6}
+/* table */
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.toggle{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--line-strong);background:var(--card);color:var(--ink2);font:500 12px Inter,system-ui,sans-serif;cursor:pointer}
+.toggle .dot{background:var(--muted);box-shadow:none}
+.toggle[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 8%,var(--card));border-color:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--ink)}
+.toggle[aria-pressed=true] .dot{background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 20%,transparent)}
+.toggle.net[aria-pressed=true] .dot{background:var(--g-net);box-shadow:0 0 0 3px color-mix(in srgb,var(--g-net) 25%,transparent)}
+.toggle[aria-pressed=false]{text-decoration:line-through;text-decoration-color:var(--muted)}
+tr.off td{color:var(--muted)}
+tr.off td b{color:var(--ink2)}
+.search{height:30px;border:1px solid var(--line-strong);border-radius:8px;background:var(--card);color:var(--ink);padding:0 10px;font:13px Inter,system-ui,sans-serif;width:200px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-weight:500;color:var(--muted);font-size:12px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none}
+th.r,td.r{text-align:right}
+td{padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tr.flag td{background:color-mix(in srgb,var(--warn) 8%,transparent)}
+td .dn{color:var(--muted);font-size:12px}
+.dev{display:flex;align-items:center;gap:10px}
+.dico{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 14%,var(--soft));color:var(--accent)}
+.dico svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+tr.off .dico{opacity:.55}
+.dname{display:flex;align-items:center;gap:6px}
+.dname .pen{opacity:0;border:0;background:transparent;color:var(--muted);cursor:pointer;padding:3px;border-radius:6px;display:grid;place-items:center}
+.dname .pen svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+tr:hover .pen,.pen:focus-visible{opacity:1}
+.pen:hover{color:var(--ink);background:var(--soft)}
+.chip.you{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);height:20px;font-size:12px}
+.chip.new{background:color-mix(in srgb,var(--pal-gold) 18%,transparent);color:var(--pal-gold);height:20px;font-size:12px}
+tr.isnew td{background:color-mix(in srgb,var(--pal-gold) 6%,transparent)}
+.dn .was{font-style:normal;opacity:.8}
+.edit{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.edit input,.edit select{height:30px;border:1px solid var(--accent);border-radius:8px;background:var(--card);color:var(--ink);padding:0 9px;font:13px Inter,system-ui,sans-serif}
+.edit input{width:170px}
+.edit select{border-color:var(--line-strong)}
+.edit .btn{height:30px}
+.edit .ghost{background:transparent;color:var(--ink2);border:1px solid var(--line-strong)}
+@media (hover:none){.dname .pen{opacity:1}}
+th[aria-sort] .ar{opacity:1}
+th .ar{opacity:0;margin-left:4px}
+.empty{color:var(--muted);text-align:center;padding:28px}
+/* skeleton + stale */
+.sk{background:linear-gradient(90deg,var(--soft),color-mix(in srgb,var(--soft) 50%,var(--card)),var(--soft));background-size:200% 100%;animation:sh 1.4s infinite;border-radius:8px}
+@keyframes sh{to{background-position:-200% 0}}
+.stale .live-area{opacity:.45;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}.bbar{transition:none}}
+/* tooltip */
+#tip{position:fixed;z-index:20;pointer-events:none;background:var(--tip);color:#fff;font-size:12px;line-height:1.35;padding:8px 10px;border-radius:9px;max-width:280px;opacity:0;transition:opacity .1s;box-shadow:0 12px 32px -8px rgb(0 0 0/.3)}
+#tip b{font-size:15px;font-weight:600;display:block}
+#tip .m{color:#b9c0cc}
+/* responsive */
+@media (max-width:1180px){.r-main,.r-2{grid-template-columns:1fr}}
+@media (max-width:760px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis > .kpi, .kpis > .kpi:nth-child(-n+2){grid-column:span 1}
+  .kpis > .kpi:nth-child(5){grid-column:span 2}
+  .kpis > .kpi:nth-child(-n+2) .val{font-size:24px}
+  .kpis > .kpi:nth-child(-n+2) svg.spark{height:30px}
+  .kpi .val{font-size:24px}
+  .lrow{grid-template-columns:1fr 1fr;row-gap:10px}
+  .lrow .lname{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
+  .lspark{display:none}
+  .search{width:100%}
+  .mini{grid-template-columns:1fr 1fr 1fr}
+  .hide-sm{display:none}
+}
+.ispn{color:inherit;text-decoration:none;border-bottom:1px dotted var(--mute,#888)}.ispn:hover{color:var(--ink);border-bottom-style:solid}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <div>
+      <h1>Multi-WAN Dashboard</h1>
+      <div class="sub" id="routerline">Tenda W30E</div>
+    </div>
+    <div class="pills">
+      <span class="pill" id="uptime" data-tip="Time since the W30E last restarted">Uptime —</span>
+      <span class="pill" id="live"><span class="dot off"></span><span>Connecting</span></span>
+      <button class="pill" id="lanlink" hidden data-tip="Open this address on any office PC. Click to copy.">Office link</button>
+      <button class="pill" id="stop" aria-label="Stop the dashboard" data-tip="Stop the dashboard (open it again from the desktop shortcut)">⏻ Stop</button>
+    </div>
+  </header>
+
+  <div id="notes"></div>
+
+  <!-- Row 1 (user layout, 24 Nov): headline boxes left, ISP speed right. The Lines card was removed;
+       its warnings (offline, line full) now show as chips on each ISP speed row. -->
+  <section class="row r-main live-area">
+    <div class="kpis" id="kpis" aria-label="Headline numbers"></div>
+    <div class="card">
+      <div class="card-head"><h2>ISP speed</h2><span class="sub" id="isp-sub" data-tip="DSL lines: live sync read from each DSL router once a minute. 4G line: the router's live rate and signal.">live line sync</span></div>
+      <div class="isp" id="isp"></div>
+    </div>
+  </section>
+
+  <section class="row r-2 live-area">
+    <div class="card">
+      <div class="card-head">
+        <div><h2 id="chart-title">Download · last hour</h2></div>
+        <div class="seg" role="group" aria-label="Chart metric">
+          <button aria-pressed="true" data-chart="down">Download</button>
+          <button aria-pressed="false" data-chart="up">Upload</button>
+        </div>
+      </div>
+      <svg class="chart" id="chart" role="img" aria-label="Throughput history"></svg>
+      <div class="legend" id="chart-legend"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Top users now</h2>
+        <div class="seg" role="group" aria-label="Rank by">
+          <button aria-pressed="true" data-rank="down">Download</button>
+          <button aria-pressed="false" data-rank="up">Upload</button>
+        </div>
+      </div>
+      <div class="rhead"><span>Device</span><span id="rank-unit">Mbps</span><span>Share</span></div>
+      <div class="rank" id="rank"></div>
+    </div>
+  </section>
+
+  <section class="card live-area">
+    <div class="card-head">
+      <h2>All devices <span class="sub" id="tcount"></span></h2>
+      <div class="tools">
+        <button class="toggle" id="onlineOnly" aria-pressed="true" data-tip="Show only devices connected now"><span class="dot"></span>Online</button>
+        <div class="seg" role="group" aria-label="Filter group" id="tfilter">
+          <button aria-pressed="true" data-f="all">All</button>
+          <button aria-pressed="false" data-f="office">Office</button>
+          <button aria-pressed="false" data-f="guest">Guest</button>
+          <button aria-pressed="false" data-f="vip">VIP</button>
+          <button aria-pressed="false" data-f="infra" data-tip="Access points and the camera">Network</button>
+        </div>
+        <input class="search" id="q" type="search" placeholder="Search name, IP, MAC  ( / )" aria-label="Search devices" aria-keyshortcuts="/">
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th data-k="name">Device<span class="ar">↓</span></th>
+          <th data-k="ip" class="hide-sm">IP<span class="ar">↓</span></th>
+          <th data-k="kind">Group<span class="ar">↓</span></th>
+          <th data-k="band" class="hide-sm">Link<span class="ar">↓</span></th>
+          <th data-k="down" class="r">Down<span class="ar">↓</span></th>
+          <th data-k="up" class="r">Up<span class="ar">↓</span></th>
+          <th data-k="totalMB" class="r hide-sm" data-tip="Downloaded since the device connected">Downloaded<span class="ar">↓</span></th>
+          <th data-k="sessions" class="r hide-sm">Sessions<span class="ar">↓</span></th>
+          <th data-k="onlineMin" class="r hide-sm">Online<span class="ar">↓</span></th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+function ispName(l) {
+  return l.adminUrl ? `<a class="ispn" href="${esc(l.adminUrl)}" target="_blank" rel="noopener" data-tip="Open the ${esc(l.name)} admin page (${esc(l.adminUrl.replace('http://', ''))}) in a new tab">${esc(l.name)}</a>` : esc(l.name);
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtM = v => v == null ? '—' : (v === 0 ? '0' : v < 0.1 ? '<0.1' : v < 100 ? v.toFixed(1) : Math.round(v).toString());
+const fmtMB = mb => mb == null ? '—' : mb >= 1024 ? (mb/1024).toFixed(1) + ' GB' : mb >= 1 ? Math.round(mb) + ' MB' : '<1 MB';
+const fmtMin = m => m >= 1440 ? Math.floor(m/1440) + 'd ' + Math.floor(m%1440/60) + 'h' : m >= 60 ? Math.floor(m/60) + 'h ' + (m%60) + 'm' : m + 'm';
+const KIND = {office:'Office', vip:'VIP', guest:'Guest', infra:'Network'};
+const LINE_C = {1:'var(--wan1)', 2:'var(--wan2)', 3:'var(--lte)'};
+const BAND_C = {'5 GHz':'var(--c5)', '2.4 GHz':'var(--c24)', 'wired':'var(--cwired)'};
+const GROUP_C = {office:'var(--g-office)', vip:'var(--g-vip)', guest:'var(--g-guest)', infra:'var(--g-net)'};
+const lineC = id => LINE_C[id] || 'var(--accent)';
+const gchip = k => `<span class="chip" style="background:color-mix(in srgb,${GROUP_C[k]} 15%,transparent);color:color-mix(in srgb,${GROUP_C[k]} 80%,var(--ink))">${KIND[k]}</span>`;
+const bdot = b => `<i class="cdot" style="background:${BAND_C[b] || 'var(--line-strong)'}"></i>`;
+const ICON = {
+  down:'<svg viewBox="0 0 16 16"><path d="M8 2v10M4 8l4 4 4-4M3 14h10"/></svg>',
+  up:'<svg viewBox="0 0 16 16"><path d="M8 14V4M4 8l4-4 4 4M3 2h10"/></svg>',
+  dev:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4M8 11v3"/></svg>',
+  line:'<svg viewBox="0 0 16 16"><path d="M2 12h3l2-8 2 8 2-5h3"/></svg>',
+  sig:'<svg viewBox="0 0 16 16"><path d="M3 13v-2M6.5 13V9M10 13V6M13.5 13V3"/></svg>',
+};
+let STATE = null, rankBy = 'down', chartBy = 'down', tFilter = 'all', sortK = 'down', sortDir = -1, inflight = false, lastOk = 0;
+
+/* office link: click to copy */
+$('#lanlink').onclick = async () => {
+  const u = $('#lanlink').dataset.url; if (!u) return;
+  try { await navigator.clipboard.writeText(u); const t = $('#lanlink').textContent; $('#lanlink').textContent = 'Copied ✓'; setTimeout(() => { $('#lanlink').textContent = t; }, 1500); } catch(e) {}
+};
+
+/* dark only: clear any light theme remembered from the old theme switch */
+try { localStorage.removeItem('mwd-theme'); } catch(e) {}
+
+/* stop */
+$('#stop').onclick = async () => {
+  if (!confirm('Stop the dashboard? Open it again with the wandash command or its shortcut.')) return;
+  try { await fetch('/api/stop', {method:'POST'}); } catch(e) {}
+  setTimeout(load, 800);
+};
+
+/* tooltip */
+const tip = $('#tip');
+function showTip(el){ const h = el.getAttribute('data-tip-html'); tip.innerHTML = h || esc(el.dataset.tip); tip.style.opacity = 1;
+  const r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = Math.min(Math.max(8, r.left + r.width/2 - tw/2), innerWidth - tw - 8), y = r.top - th - 8; if (y < 8) y = r.bottom + 8;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px'; }
+function hideTip(){ tip.style.opacity = 0; }
+document.addEventListener('mouseover', e => { const el = e.target.closest('[data-tip],[data-tip-html]'); el ? showTip(el) : hideTip(); });
+document.addEventListener('focusin', e => { const el = e.target.closest('[data-tip],[data-tip-html]'); el && showTip(el); });
+document.addEventListener('focusout', hideTip);
+addEventListener('scroll', hideTip, {passive:true});
+addEventListener('keydown', e => e.key === 'Escape' && hideTip());
+
+/* segmented controls */
+document.querySelectorAll('[data-rank]').forEach(b => b.onclick = () => { rankBy = b.dataset.rank; setPressed('[data-rank]', b); render(); });
+document.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => { chartBy = b.dataset.chart; setPressed('[data-chart]', b); render(); });
+document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { tFilter = b.dataset.f; setPressed('[data-f]', b); render(); });
+function setPressed(sel, on){ document.querySelectorAll(sel).forEach(x => x.setAttribute('aria-pressed', x === on)); }
+$('#q').oninput = () => render();
+/* "/" jumps to the device search (Esc leaves it); ignored while typing in another field */
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
+    e.preventDefault();
+    const q = $('#q'); q.scrollIntoView({block:'center', behavior:'smooth'}); q.focus({preventScroll:true}); q.select();
+  }
+});
+$('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.blur(); } });
+/* on by default: only devices connected right now; off adds the router's history of offline devices */
+let onlineOnly = true;
+try { onlineOnly = localStorage.getItem('mwd-online-only') !== '0'; } catch(e) {}
+$('#onlineOnly').setAttribute('aria-pressed', onlineOnly);
+$('#onlineOnly').onclick = () => { onlineOnly = !onlineOnly; $('#onlineOnly').setAttribute('aria-pressed', onlineOnly);
+  try { localStorage.setItem('mwd-online-only', onlineOnly ? '1' : '0'); } catch(e) {} render(); };
+try { localStorage.removeItem('mwd-show-net'); localStorage.removeItem('mwd-net-only'); } catch(e) {}
+document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+  const k = th.dataset.k; if (sortK === k) sortDir *= -1; else { sortK = k; sortDir = ['name','ip','kind','band'].includes(k) ? 1 : -1; } render(); });
+
+/* device icon, rename and type */
+const TYPE_NAME = {phone:'Phone', tablet:'Tablet', laptop:'Laptop', desktop:'Desktop PC', tv:'TV', camera:'Camera', printer:'Printer', network:'Network device', other:'Other'};
+const ICONS = {
+  phone:'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  tablet:'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/>',
+  laptop:'<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>',
+  desktop:'<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 16v5"/>',
+  tv:'<rect x="3" y="7" width="18" height="12" rx="1.5"/><path d="M8 3l4 4 4-4"/>',
+  camera:'<path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
+  printer:'<path d="M7 9V3h10v6"/><path d="M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="7"/>',
+  network:'<rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 17h.01M12 14V9M8.5 6.5a5 5 0 0 1 7 0"/>',
+  other:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h.01"/>'};
+const devIcon = t => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t] || ICONS.other}</svg>`;
+const PEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+let editMac = null;
+$('#tbody').addEventListener('click', e => {
+  const pen = e.target.closest('.pen');
+  if (pen) { startEdit(pen.dataset.mac, pen.closest('tr')); return; }
+  if (e.target.closest('.save')) saveEdit();
+  else if (e.target.closest('.cancel')) cancelEdit();
+});
+$('#tbody').addEventListener('keydown', e => {
+  if (!editMac) return;
+  if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+  else if (e.key === 'Escape') cancelEdit();
+});
+function startEdit(mac, tr){
+  const c = [...STATE.snapshot.clients, ...(STATE.snapshot.offline || [])].find(x => x.mac === mac);
+  if (!c) return;
+  editMac = mac;
+  const cell = tr.querySelector('td');
+  cell.innerHTML = `<div class="dev"><span class="dico">${devIcon(c.dtype)}</span><div class="edit">
+    <input id="ed-name" maxlength="40" value="${esc(c.name)}" placeholder="${esc(c.routerName || c.name)}" aria-label="Device name">
+    <select id="ed-type" aria-label="Device type"><option value="">Auto (guess)</option>${Object.entries(TYPE_NAME).map(([k, v]) => `<option value="${k}"${c.typeSet && c.dtype === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <button class="btn save">Save</button><button class="btn ghost cancel">Cancel</button></div></div>`;
+  const i = $('#ed-name'); i.focus(); i.select();
+}
+function cancelEdit(){ editMac = null; render(); }
+async function saveEdit(){
+  const mac = editMac, name = $('#ed-name').value.trim(), type = $('#ed-type').value;
+  const c = [...STATE.snapshot.clients, ...(STATE.snapshot.offline || [])].find(x => x.mac === mac);
+  /* a name equal to the router's own name is not an override */
+  const keep = name && name !== (c.routerName || (c.custom ? '' : c.name)) ? name : '';
+  try { await fetch('/api/device', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac, name: keep, type})}); } catch(e) {}
+  editMac = null; inflight = false; load();
+}
+
+/* data */
+async function load(){
+  if (inflight) return; inflight = true;
+  try {
+    const r = await fetch('/api/state', {cache:'no-store'});
+    STATE = await r.json(); lastOk = Date.now();
+  } catch(e) { STATE = STATE ? {...STATE, fetchError:true} : {fetchError:true}; }
+  inflight = false; render();
+}
+async function resume(){ await fetch('/api/resume', {method:'POST'}); setTimeout(load, 1500); }
+
+function sparkPath(vals, w, h, max){
+  if (!vals.length) return '';
+  const m = max || Math.max(1, ...vals), step = w / Math.max(1, vals.length - 1);
+  return vals.map((v, i) => (i ? 'L' : 'M') + (i*step).toFixed(1) + ',' + (h - 2 - (v/m)*(h-4)).toFixed(1)).join('');
+}
+function spark(vals, color, max){
+  const w = 200, h = 30, p = sparkPath(vals, w, h, max);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${p}L${w},${h}L0,${h}Z" fill="${color}" opacity=".10"/><path d="${p}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function render(){
+  const s = STATE?.snapshot;
+  const notes = [];
+  const now = Date.now()/1000;
+  const age = s ? Math.max(0, Math.round(now - s.updatedAt)) : null;
+  const stale = !s || STATE.fetchError || STATE.paused || STATE.error || age > 20;
+  document.body.classList.toggle('stale', !!(s && stale));
+
+  if (s?.demo) notes.push(`<div class="note sample"><span><b>SAMPLE</b> · fixed demo data, not the live router</span></div>`);
+  if (STATE?.fetchError) notes.push(`<div class="note"><span>Dashboard server not answering · last numbers shown</span><button class="btn" onclick="load()">Retry</button></div>`);
+  else if (STATE?.paused) notes.push(`<div class="note"><span>Paused · the W30E admin page is open elsewhere (one login at a time)</span>${STATE.viewer === 'local' ? '<button class="btn" onclick="resume()">Resume</button>' : '<span class="sub">Resume from the dashboard PC</span>'}</div>`);
+  else if (STATE?.error) notes.push(`<div class="note"><span>Router: ${esc(STATE.error)} · last numbers shown</span></div>`);
+  $('#notes').innerHTML = notes.join('');
+  /* view-only on other office PCs: no Stop; the office link is shown on the dashboard PC */
+  const local = STATE?.viewer === 'local';
+  $('#stop').hidden = !local;
+  const ll = $('#lanlink');
+  if (local && STATE?.lanUrl) { ll.hidden = false; ll.textContent = '🔗 ' + STATE.lanUrl.replace('http://', ''); ll.dataset.url = STATE.lanUrl; }
+  else ll.hidden = true;
+
+  const live = $('#live');
+  if (!s) { live.innerHTML = `<span class="dot off"></span><span>${STATE?.fetchError ? 'Offline' : 'Connecting'}</span>`; skeleton(); return; }
+  live.innerHTML = `<span class="dot ${stale ? 'stale' : ''}"></span><span class="num">${STATE.paused ? 'Paused' : 'Updated ' + (age < 5 ? 'now' : age < 60 ? age + ' s ago' : Math.round(age/60) + ' min ago')}</span>`;
+  live.dataset.tip = `Refreshes every ${s.pollSeconds} s from ${s.router.host}`;
+  $('#uptime').textContent = 'Uptime ' + (s.router.uptime || '—').replace(/(\d+)h(\d+)m\d+s/, '$1h $2m');
+  $('#routerline').textContent = [s.router.model, s.router.place, s.router.firmware].filter(Boolean).join(' · ');
+
+  const H = STATE.history || [];
+  const probs = s.problems || [];
+  const lineProb = id => probs.filter(p => p.line === id);
+  const hogs = new Set(probs.filter(p => p.kind === 'hog').map(p => p.mac));
+
+  /* KPIs */
+  const t = s.totals, online = s.lines.filter(l => l.online).length;
+  const sig = s.lte?.signal;
+  const bars = n => `<span class="bars">${[1,2,3,4,5].map(i => `<i class="${i <= n ? 'on' : ''}" style="height:${3+i*2}px"></i>`).join('')}</span>`;
+  const kpis = [
+    {lab:'Download', ico:ICON.down, val:fmtM(t.down), unit:'Mbps', base:`of ${Math.round(t.capDown)} · ${Math.round(100*t.down/Math.max(1,t.capDown))}%`, spark:spark(H.map(p=>p.down), 'var(--accent)'),
+     tip:`All lines together, now. Capacity is the measured speed of the lines that are online.`, cls: t.down >= .85*t.capDown ? 'warn' : ''},
+    {lab:'Upload', ico:ICON.up, val:fmtM(t.up), unit:'Mbps', base:`of ${Math.round(t.capUp)} · ${Math.round(100*t.up/Math.max(1,t.capUp))}%`, spark:spark(H.map(p=>p.up), 'var(--ink2)'),
+     tip:`Upload is the scarce resource: about 5 Mbps per DSL line.`, cls: t.up >= .85*t.capUp ? 'warn' : ''},
+    {lab:'Lines online', ico:ICON.line, val:`${online}`, unit:`of ${s.lines.length}`, base: s.lines.filter(l=>!l.online).map(l=>l.name+' off').join(' · ') || 'all networked',
+     tip:'Every WAN line, as seen by the W30E', cls: online < s.lines.length ? 'bad' : ''},
+    {lab:'Devices online', ico:ICON.dev, val:`${s.counts.online}`, unit:'', base:`office ${s.counts.office} · VIP ${s.counts.vip} · guest ${s.counts.guest}`,
+     tip:`Plus ${s.counts.infra} network devices (access points, camera)`},
+    {lab:`${(s.lines.find(l => l.id === 3) || {}).name || '4G'}`, ico:ICON.sig, val: sig == null ? '—' : `${sig}`, unit: sig == null ? '' : `/ ${s.lte.signalMax}`, base: s.lte?.sessionUpGB != null ? `session ↑ ${s.lte.sessionUpGB} GB · ↓ ${s.lte.sessionDownGB} GB` : '4G router not answering',
+     tip:'Signal bars and data used since the 4G router last connected', cls: sig != null && sig <= 2 ? 'warn' : '', extra: sig != null ? bars(sig) : ''},
+  ];
+  $('#kpis').innerHTML = kpis.map(k => `<div class="card kpi ${k.cls||''}" data-tip="${esc(k.tip)}" tabindex="0">
+    <div class="lab"><span>${k.lab}</span><span class="ico">${k.ico}</span></div>
+    <div class="val num">${k.val}<small>${k.unit}</small> ${k.extra||''}</div>
+    <div class="base num">${esc(k.base)}</div>${k.spark||''}</div>`).join('');
+
+  /* Line warnings that used to live on the removed Lines card: shown as chips on each ISP row */
+  const lineChips = l => !l.online ? `<span class="chip bad" data-tip="The W30E sees no internet on ${esc(l.name)}">▲ Offline</span>` :
+    lineProb(l.id).filter(p => p.kind === 'line-busy').map(p => `<span class="chip warn" data-tip="${esc(p.text)} (above 85% for 30 s)">▲ ${p.dir === 'up' ? 'Upload' : 'Download'} full</span>`).join(' ');
+
+  /* ranked list */
+  const users = s.clients.filter(c => c.kind !== 'infra');
+  const total = users.reduce((a, c) => a + c[rankBy], 0);
+  const top = [...users].sort((a, b) => b[rankBy] - a[rankBy]).slice(0, 6);
+  $('#rank').innerHTML = !users.length ? `<div class="empty">Devices appear here once they connect</div>` : top.map(c => {
+    const share = total ? c[rankBy]/total : 0, flag = hogs.has(c.mac);
+    return `<div class="rrow ${flag ? 'flag' : ''}" data-tip-html="<b>${fmtM(c.down)} ↓ · ${fmtM(c.up)} ↑ Mbps</b><span class='m'>${esc(c.ip)} · ${esc(c.band)} · ${esc(KIND[c.kind])}</span>">
+      <div class="nm"><span class="av" style="background:color-mix(in srgb,${GROUP_C[c.kind]} 15%,transparent);color:color-mix(in srgb,${GROUP_C[c.kind]} 85%,var(--ink))">${esc((c.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()||'?')}</span><span class="t">${esc(c.name)}</span>${c.kind !== 'office' ? gchip(c.kind) : ''}${flag ? '<span class="chip warn">▲ Heavy upload</span>' : ''}</div>
+      <div class="v num">${fmtM(c[rankBy])}</div><div class="p num">${share < .001 ? '<0.1%' : Math.round(share*100) + '%'}</div>
+      <div class="bar"><i style="width:${(share*100).toFixed(1)}%;${flag ? '' : 'background:' + GROUP_C[c.kind]}"></i></div></div>`; }).join('') +
+    (total === 0 && users.length ? `<div class="empty">No ${rankBy === 'down' ? 'download' : 'upload'} traffic right now</div>` : '');
+
+  /* chart */
+  chart(H, s);
+
+  /* ISP speed: live DSL sync for DSL lines, router rate + signal for the 4G line */
+  const ago = t => { if (!t) return 'not read yet'; const a = Math.max(0, Math.round(now - t)); return a < 60 ? `read ${a} s ago` : `read ${Math.round(a/60)} min ago`; };
+  const dur = sec => sec == null ? '—' : sec >= 86400 ? `${Math.floor(sec/86400)}d ${Math.floor(sec%86400/3600)}h` : sec >= 3600 ? `${Math.floor(sec/3600)}h ${Math.floor(sec%3600/60)}m` : `${Math.floor(sec/60)}m`;
+  const useBar = (used, of, color, dir = 'down') => { const p = of ? Math.min(100, 100*used/of) : 0;
+    return `<div class="usebar ${dir}" data-tip-html="<b>${fmtM(used)} of ${fmtM(of)} Mbps</b><span class='m'>${dir === 'up' ? 'upload from devices' : 'download to devices'} in use now vs line speed (${Math.round(p)}%)</span>"><i style="width:${p}%;background:${color}"></i></div>`; };
+  const useBars = (l, downOf, upOf, color) => `<div class="ubs">${useBar(l.down, downOf, color, 'down')}${useBar(l.up, upOf, color, 'up')}</div>`;
+  const isp = s.isp || {};
+  const rsrpQ = v => v >= -80 ? 'excellent' : v >= -90 ? 'good' : v >= -100 ? 'fair' : 'poor';
+  const rsrqQ = v => v >= -10 ? 'good' : v >= -15 ? 'fair' : 'poor';
+  const sinrQ = v => v >= 20 ? 'excellent' : v >= 13 ? 'good' : v >= 0 ? 'fair' : 'poor';
+  const sigFact = (label, v, unit, q, tipText) => v == null ? `<span>${label} —</span>` :
+    `<span class="${q(v) === 'poor' ? 'bad' : ''}" data-tip="${esc(tipText)} Now: ${q(v)}.">${label} ${String(v).replace('-', '−')} ${unit} <span style="opacity:.75">· ${q(v)}</span></span>`;
+  $('#isp').innerHTML = s.lines.map(l => {
+    const col = lineC(l.id), now_ = `<span class="sub num">${fmtM(l.down)} ↓ · ${fmtM(l.up)} ↑ now</span>`;
+    if (l.id === 3) {
+      const o = s.lte || {}, sg = o.signal;
+      const sigChip = sg == null ? '<span class="chip">No answer</span>' : sg <= 2 ? `<span class="chip warn">▲ Signal ${sg}/${o.signalMax}</span>` : `<span class="chip ok">Signal ${sg}/${o.signalMax}</span>`;
+      return `<div class="irow"><div class="h"><i class="cdot" style="background:${col}"></i><b>${ispName(l)}</b><span class="chip">4G</span><span class="sp"></span>${lineChips(l)} ${sigChip}</div>
+        <div class="big num" data-tip="The 4G router's own live rate (all traffic through it). 4G has no fixed sync speed; configured capacity: ${l.capDown} down / ${l.capUp} up Mbps.">
+          <span>${fmtM(o.down)}<small>↓</small></span><span>${fmtM(o.up)}<small>↑ Mbps</small></span></div>
+        ${useBars(l, l.capDown, l.capUp, col)}
+        <div class="facts num">${sigFact('RSRP', o.rsrp, 'dBm', rsrpQ, 'Signal power. Above −80 excellent, −80 to −90 good, −90 to −100 fair, below −100 poor.')}
+          ${sigFact('RSRQ', o.rsrq, 'dB', rsrqQ, 'Signal quality. Above −10 good, −10 to −15 fair, below −15 poor.')}
+          ${sigFact('SINR', o.sinr, 'dB', sinrQ, 'Signal to noise. Above 20 excellent, 13 to 20 good, 0 to 13 fair (slower), below 0 poor.')}
+          <span>tested ${l.capDown} / ${l.capUp}</span></div>
+        <div class="facts num"><span data-tip="Data used since the 4G router last connected">session ↓ ${o.sessionDownGB ?? '—'} · ↑ ${o.sessionUpGB ?? '—'} GB</span>
+          <span data-tip="Data used this month (counter reset ${esc(o.monthSince || '—')})">month ↓ ${o.monthDownGB ?? '—'} · ↑ ${o.monthUpGB ?? '—'} GB</span>
+          ${o.bypassUp >= 2 ? `<span class="bad">▲ ${fmtM(o.bypassUp)} ↑ not via W30E</span>` : ''}</div></div>`;
+    }
+    const d = isp[l.id] || isp[String(l.id)] || {};
+    let chip;
+    if (d.error && d.error.includes('wrong password')) chip = `<span class="chip warn" data-tip="${esc(l.name)} rejected the saved password. Click Stop, then open the dashboard from the desktop shortcut: it asks for the new password.">▲ Password changed</span>`;
+    else if (d.error && d.syncDown == null) chip = `<span class="chip" data-tip="${esc(d.error)}">${d.error.includes('password') ? 'No password' : 'Not read'}</span>`;
+    else if (d.status && d.status !== 'Up') chip = `<span class="chip bad">▲ Not synced</span>`;
+    else if (d.snrDown != null && d.snrDown < 6) chip = `<span class="chip warn" data-tip="Downstream noise margin below 6 dB: the line may drop">▲ Low margin</span>`;
+    else if (d.upSeconds != null && d.upSeconds < 600) chip = `<span class="chip warn">▲ Resynced</span>`;
+    else if (d.status === 'Up') chip = `<span class="chip ok">Synced</span>`;
+    else chip = `<span class="chip">Waiting</span>`;
+    const synced = d.status === 'Up';
+    return `<div class="irow"><div class="h"><i class="cdot" style="background:${col}"></i><b>${ispName(l)}</b><span class="chip">${esc(d.mode || 'VDSL')}</span><span class="sp"></span>${lineChips(l)} ${chip}</div>
+      <div class="big num" data-tip="Live DSL sync rate from the ${esc(l.name)} router (${ago(d.at)}). Real throughput is lower: configured capacity ${l.capDown} / ${l.capUp} Mbps.">
+        <span>${synced ? d.syncDown.toFixed(2) : '—'}<small>↓</small></span><span>${synced ? d.syncUp.toFixed(2) : '—'}<small>↑ Mbps sync</small></span></div>
+      ${useBars(l, synced ? d.syncDown : l.capDown, synced ? d.syncUp : l.capUp, col)}
+      <div class="facts num"><span data-tip="Highest speed the line could sync at">max ${synced ? fmtM(d.maxDown) + ' / ' + fmtM(d.maxUp) : '—'}</span>
+        <span class="${d.snrDown != null && d.snrDown < 6 ? 'bad' : ''}" data-tip="Downstream / upstream noise margin. Above 6 dB is stable.">SNR ${d.snrDown ?? '—'} / ${d.snrUp ?? '—'} dB</span>
+        <span data-tip="Time since the DSL line last synced">up ${synced ? dur(d.upSeconds) : '—'}</span>${now_}</div></div>`;
+  }).join('');
+  $('#isp-sub').textContent = Object.values(isp).some(d => d && d.at) ? ago(Math.max(...Object.values(isp).map(d => d.at || 0))) : 'live line sync';
+
+  /* table */
+  const q = $('#q').value.trim().toLowerCase();
+  const pool = onlineOnly ? s.clients : s.clients.concat(s.offline || []);
+  let rows = pool.filter(c => (tFilter === 'all' ? c.kind !== 'infra' : c.kind === tFilter) && (!q || [c.name, c.ip, c.mac].join(' ').toLowerCase().includes(q)));
+  rows.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (typeof x === 'string' ? x.localeCompare(y, undefined, {numeric:true}) : x - y) * sortDir; });
+  document.querySelectorAll('th[data-k]').forEach(th => { th.removeAttribute('aria-sort'); if (th.dataset.k === sortK) { th.setAttribute('aria-sort', sortDir > 0 ? 'ascending' : 'descending'); th.querySelector('.ar').textContent = sortDir > 0 ? '↑' : '↓'; } });
+  const offCount = rows.filter(c => c.online === false).length;
+  $('#tcount').textContent = `· ${rows.length - offCount}${offCount ? ' online · ' + offCount + ' offline' : ''}`;
+  if (editMac) return;   /* don't redraw the table under a name being typed */
+  const canEdit = STATE?.viewer === 'local';
+  $('#tbody').innerHTML = rows.length ? rows.map(c => { const off = c.online === false; return `<tr class="${off ? 'off' : hogs.has(c.mac) ? 'flag' : c.isNew ? 'isnew' : ''}">
+    <td><div class="dev"><span class="dico" data-tip="${esc(TYPE_NAME[c.dtype] || 'Other')}${c.typeSet ? '' : ' (guessed from the name)'}">${devIcon(c.dtype)}</span>
+      <div><div class="dname"><b style="font-weight:500">${esc(c.name)}</b>${canEdit ? `<button class="pen" data-mac="${esc(c.mac)}" aria-label="Rename ${esc(c.name)}" data-tip="Rename or change the device type">${PEN}</button>` : ''}${c.you ? '<span class="chip you" data-tip="The device you are viewing this dashboard from">you</span>' : ''}${c.isNew ? `<span class="chip new" data-tip="Not saved yet. Click the pencil and Save to confirm this device.">new</span>` : ''}${hogs.has(c.mac) ? ' <span class="chip warn">▲ Heavy upload</span>' : ''}</div>
+      <div class="dn">${esc(c.mac)}${c.custom ? ` · <i class="was">router name: ${esc(c.routerName || '—')}</i>` : ''}</div></div></div></td>
+    <td class="num hide-sm">${esc(c.ip)}</td>
+    <td>${gchip(c.kind)}</td>
+    <td class="hide-sm">${bdot(c.band)}${esc(c.band)}</td>
+    <td class="r num">${off ? '—' : fmtM(c.down)}</td><td class="r num">${off ? '—' : fmtM(c.up)}</td>
+    <td class="r num hide-sm">${fmtMB(c.totalMB)}</td><td class="r num hide-sm">${off ? '—' : c.sessions}</td><td class="r num hide-sm">${off ? 'Offline' : fmtMin(c.onlineMin)}</td></tr>`; }).join('')
+    : `<tr><td colspan="9" class="empty">${q ? 'No device matches “' + esc(q) + '”' : onlineOnly ? 'No devices in this group are online' : 'No devices in this group'}</td></tr>`;
+}
+
+function chart(H, s){
+  const svg = $('#chart'), W = svg.clientWidth || 800, Ht = 230, pl = 8, pr = 40, pt = 10, pb = 22;
+  svg.setAttribute('viewBox', `0 0 ${W} ${Ht}`);
+  const idx = chartBy === 'down' ? 0 : 1;
+  $('#chart-title').textContent = (chartBy === 'down' ? 'Download' : 'Upload') + ' · last hour';
+  const ids = s.lines.map(l => l.id), colors = LINE_C;
+  if (H.length < 2) { svg.innerHTML = `<text x="${W/2}" y="${Ht/2}" text-anchor="middle" class="axis">History builds up over the first minutes</text>`; $('#chart-legend').innerHTML=''; return; }
+  // One line per internet source (user request): each source's own speed, not a stack.
+  const series = ids.map(id => H.map(p => (p.lines[id]||[0,0])[idx]));
+  const peak = Math.max(chartBy === 'down' ? 10 : 5, ...series.map(sv => Math.max(...sv)));
+  const step = peak <= 10 ? 2 : peak <= 25 ? 5 : peak <= 60 ? 10 : 20, top = Math.ceil(peak/step)*step;
+  const x = i => pl + (i/(H.length-1))*(W-pl-pr), y = v => pt + (1 - v/top)*(Ht-pt-pb);
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W-pr+6}" y="${y(v)+4}" class="axis">${v}</text>`;
+  const t0 = H[0].t, t1 = H[H.length-1].t;
+  // Short spans (after a restart) would repeat the same minute on every tick: add seconds then.
+  const tfmt = (t1 - t0) < 600 ? {hour:'2-digit', minute:'2-digit', second:'2-digit'} : {hour:'2-digit', minute:'2-digit'};
+  for (let k = 0; k <= 4; k++) { const tt = t0 + (t1-t0)*k/4, i = Math.round((H.length-1)*k/4);
+    g += `<text x="${x(i)}" y="${Ht-6}" text-anchor="${k===0?'start':k===4?'end':'middle'}" class="axis">${new Date(tt*1000).toLocaleTimeString([], tfmt)}</text>`; }
+  ids.forEach((id, j) => {
+    const pts = series[j].map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    g += `<polyline points="${pts}" fill="none" stroke="${colors[id] || 'var(--accent)'}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`;
+    g += `<circle id="dot${id}" r="3.5" fill="${colors[id] || 'var(--accent)'}" stroke="var(--card)" stroke-width="1.5" opacity="0"/>`;
+  });
+  g += `<line id="hair" x1="0" x2="0" y1="${pt}" y2="${Ht-pb}" stroke="var(--ink2)" stroke-width="1" opacity="0"/>`;
+  g += `<rect x="${pl}" y="${pt}" width="${W-pl-pr}" height="${Ht-pt-pb}" fill="transparent" id="hit"/>`;
+  svg.innerHTML = g;
+  $('#chart-legend').innerHTML = s.lines.map(l => `<span><i style="background:${colors[l.id]};height:3px;width:14px;border-radius:2px;vertical-align:3px"></i>${esc(l.name)} <span class="sub num">${fmtM(chartBy === 'down' ? l.down : l.up)} now</span></span>`).join('');
+  const hit = $('#hit'), hair = $('#hair');
+  hit.onmousemove = e => { const r = svg.getBoundingClientRect(), fx = (e.clientX - r.left)/r.width*W, i = Math.max(0, Math.min(H.length-1, Math.round((fx-pl)/(W-pl-pr)*(H.length-1))));
+    const p = H[i], tot = idx ? p.up : p.down; hair.setAttribute('x1', x(i)); hair.setAttribute('x2', x(i)); hair.setAttribute('opacity', .5);
+    ids.forEach((id, j) => { const d = $('#dot' + id); d.setAttribute('cx', x(i)); d.setAttribute('cy', y(series[j][i])); d.setAttribute('opacity', 1); });
+    tip.innerHTML = `<b>${fmtM(tot)} Mbps total</b><span class="m">${new Date(p.t*1000).toLocaleTimeString()}</span>` +
+      s.lines.map(l => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${colors[l.id]}"></i>${esc(l.name)} <b style="display:inline;font-size:12px">${fmtM((p.lines[l.id]||[0,0])[idx])}</b></div>`).join('');
+    tip.style.opacity = 1; tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY - tip.offsetHeight - 12) + 'px'; };
+  hit.onmouseleave = () => { hair.setAttribute('opacity', 0); ids.forEach(id => $('#dot' + id).setAttribute('opacity', 0)); hideTip(); };
+}
+
+function skeleton(){
+  $('#kpis').innerHTML = Array(5).fill('<div class="card kpi"><div class="sk" style="height:14px;width:60%"></div><div class="sk" style="height:30px;width:45%;margin-top:8px"></div><div class="sk" style="height:30px;margin-top:8px"></div></div>').join('');
+  $('#isp').innerHTML = Array(3).fill('<div class="sk" style="height:80px;margin:6px 0"></div>').join('');
+  $('#rank').innerHTML = Array(5).fill('<div class="sk" style="height:32px;margin:6px 0"></div>').join('');
+  $('#tbody').innerHTML = `<tr><td colspan="9"><div class="sk" style="height:120px"></div></td></tr>`;
+}
+
+// Refresh at the collector's own poll rate (2 s by default); fall back to 5 s until it is known.
+let pollMs = 5000, timer = null;
+function schedule(){ const ms = Math.max(1000, (STATE?.snapshot?.pollSeconds || 5) * 1000);
+  if (ms !== pollMs || !timer) { pollMs = ms; clearInterval(timer); timer = setInterval(load, pollMs); } }
+const _render = render; render = function(){ _render(); schedule(); };
+skeleton(); load(); schedule(); addEventListener('resize', () => STATE && render());
+</script>
+</body>
+</html>
