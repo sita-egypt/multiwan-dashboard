@@ -124,6 +124,7 @@ Everything has a default, so a config file is optional. To set your own line nam
 | `DASH_ALLOW` | gateway's /24 | Network allowed to view the page |
 | `DASH_RENEW_S` | `1140` | Seconds before the dashboard renews its gateway login |
 | `DASH_CONFIG` | app folder | Path to a `config.json` |
+| `DASH_CONFIG_JSON` | none | The whole config as one line of JSON, instead of a file (for hosts such as Homedroid deployments where you only fill in environment variables) |
 
 ## How it works
 

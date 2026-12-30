@@ -37,6 +37,13 @@ from secret_store import APP_DIR   # settings, labels, log and passwords: %LOCAL
 def _load_config():
     """Optional settings file (see config.example.json): config.json in the app folder, or the
     file named by DASH_CONFIG. A missing file means defaults; a broken one is reported and ignored."""
+    inline = os.environ.get("DASH_CONFIG_JSON")   # the whole config as one line, for hosts with no files to edit
+    if inline:
+        try:
+            return json.loads(inline)
+        except Exception as e:
+            print(f"DASH_CONFIG_JSON ignored: {e}", file=sys.stderr)
+            return {}
     p = Path(os.environ.get("DASH_CONFIG", APP_DIR / "config.json"))
     try:
         return json.loads(p.read_text(encoding="utf-8"))
