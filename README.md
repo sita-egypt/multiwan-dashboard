@@ -26,9 +26,9 @@ A live, read-only dashboard for a small office or home network that bonds severa
 | Gateway | **Tenda W30E V2.0** (multi-WAN router, firmware V16.01.0.1) | Line status, clients and speeds |
 | DSL modems (optional) | Huawei EchoLife, tested on the DN8245V-56 | DSL sync, SNR, uptime |
 | 4G router (optional) | Huawei LTE router with the Flybox/B-series web API | 4G signal and usage |
-| PC | Windows, Python 3.9 or newer | Runs the dashboard |
+| Computer | Windows, Linux or an Android phone running Python 3.9 or newer | Runs the dashboard |
 
-There is nothing to install: the dashboard uses the Python standard library only. It was developed and tested on Windows 11. Saving passwords uses Windows DPAPI, so on other systems pass the gateway password with the `W30E_PASSWORD` environment variable (DSL reading needs the saved-password store and has not been tried off Windows).
+There is nothing to install: the dashboard uses the Python standard library only. It was developed and tested on Windows 11, where passwords are saved encrypted with Windows DPAPI. On Linux and Android it runs the same way, with passwords kept in an owner-only file or in environment variables: see [Run it on a phone or a server](#run-it-on-a-phone-or-a-server). The Linux path is tested only in simulation so far, not on real hardware.
 
 If you have different hardware, the gateway part (the `W30E` class in `collector.py`) is the piece to replace.
 
@@ -61,6 +61,25 @@ Put a tiny shim on your `PATH`, for example `%USERPROFILE%\.local\bin\wandash.cm
 @call "C:\path\to\multiwan-dashboard\wandash.cmd" %*
 ```
 
+## Run it on a phone or a server
+
+A dashboard that runs on its own device is on all day, whatever your PC does. Any Linux box, Raspberry Pi or Android phone with Python 3 works, for example a phone running [Homedroid](https://github.com/sudiptacmd/homedroid) (deploy from a Git URL, start command `python3 collector.py`, port 8088) or Termux.
+
+```sh
+git clone https://github.com/sita-egypt/multiwan-dashboard.git
+cd multiwan-dashboard
+./wandash.sh            # run in this terminal: asks for the router passwords once and saves them
+./wandash.sh start      # then run it in the background (log: ~/.config/multiwan-dashboard/dashboard.log)
+./wandash.sh stop
+```
+
+- **Passwords.** There is no encryption to lean on, so a typed password is saved in `~/.config/multiwan-dashboard/` as a file only its owner can read (mode 0600). Anyone with access to that account or the phone's storage can read it. To store nothing, set `W30E_PASSWORD`, `DSL1_PASSWORD` and `DSL2_PASSWORD` in the service's environment instead.
+- **First run needs a terminal.** A background service cannot ask for a password. Run `./wandash.sh` once in a terminal (Homedroid has a web terminal and SSH), or set the variables above. Without either, the dashboard logs how to fix it and exits.
+- **Controls.** Nobody sits at a phone, so nobody is "local". List the PCs that may stop, resume and rename devices in `DASH_ADMIN` (for example `192.168.1.251`) or the `admin` key of `config.json`. Everyone else in `allow` gets the read-only view.
+- **One dashboard per gateway.** The W30E allows one admin login at a time, so stop the copy on your PC before the phone's copy starts, or the two will keep logging each other out.
+- **Keep it alive.** Phones stop background apps. Set the app that hosts it to unrestricted battery use, and give the phone a fixed address (a reservation on the gateway) so the link never changes.
+- **Open from any device** at `http://<the phone's address>:8088`. Only the gateway's /24 may open it unless you set `allow`, and the page has no login.
+
 ## Configuration
 
 Everything has a default, so a config file is optional. To set your own line names, measured speeds and addresses, copy `config.example.json` to `%LOCALAPPDATA%\MultiWAN-Dashboard\config.json` (or point `DASH_CONFIG` at another file) and edit it.
@@ -74,9 +93,11 @@ Everything has a default, so a config file is optional. To set your own line nam
 | `office_up_limit_mbps` | `0` | The per-device upload cap you set on the gateway (shown for reference). `0` means none. |
 | `guest_prefix` | `192.168.168.` | Addresses that count as the guest network (the W30E default). |
 | `allow` | gateway's /24 | Who may open the page. |
+| `admin` | none | Addresses or networks that may stop, resume and rename besides the machine running the dashboard, for example `["192.168.1.251"]`. |
 | `infra` | none | Known network gear by MAC address, shown as the **Network** group and never marked new. |
 
 > **Let Claude do it.** The [multiwan-dashboard-skill](https://github.com/sita-egypt/multiwan-dashboard-skill) repo has a Claude Code skill that asks about your internet lines, measures each one, writes this `config.json` and tunes the W30E to match. See [Setup assistant](#setup-assistant-claude-skill).
+
 **Set `down` and `up` to the real speed of each line.** The bars and the "line is full" warning are measured against those numbers. Test each line on its own (for example by pinning one PC to it in the gateway's Multi-WAN policy) and use the result, not the plan on the invoice.
 
 ### Options
@@ -93,6 +114,9 @@ Everything has a default, so a config file is optional. To set your own line nam
 |---|---|---|
 | `W30E_HOST` | `192.168.1.1` | Gateway address (overrides `config.json`) |
 | `W30E_PASSWORD` | none | Gateway password, instead of the prompt or saved file |
+| `DSL1_PASSWORD`, `DSL2_PASSWORD` | none | The DSL modems' passwords, the same way |
+| `DASH_ADMIN` | none | Comma-separated addresses that may stop, resume and rename (overrides `admin`) |
+| `DASH_HOME` | `%LOCALAPPDATA%\MultiWAN-Dashboard` or `~/.config/multiwan-dashboard` | Folder for settings, labels, log and saved passwords |
 | `LTE_HOST` | `192.168.8.1` | 4G router address(es), comma separated |
 | `DASH_PORT` | `8088` | Web port |
 | `DASH_POLL_S` | `2` | Seconds between readings |
@@ -106,7 +130,7 @@ Everything has a default, so a config file is optional. To set your own line nam
 - **Read-only.** Only calls whose names start with `get` (plus the login) are ever sent to the gateway. DSL modems are read through their status page and logged out of again. The 4G router is read with its anonymous token API.
 - **One admin login at a time.** The W30E allows a single admin session and ends it 20 minutes after login, so the dashboard logs in again just before that. If you open the gateway's own admin page, the dashboard pauses and shows **Resume**.
 - **Stays local.** History is kept in memory for one hour. Names and types you set are saved to `%LOCALAPPDATA%\MultiWAN-Dashboard\device-labels.json`. The log is `dashboard.log` in the same folder.
-- **Other PCs can look but not touch.** Any PC in the allowed network can open `http://<dashboard PC's IP>:8088` for a read-only view. Only the dashboard PC can stop it, resume it or rename devices. The page has no login, so do not expose the port beyond a network you trust.
+- **Other PCs can look but not touch.** Any PC in the allowed network can open `http://<dashboard PC's IP>:8088` for a read-only view. Only the machine running it (and any address in `DASH_ADMIN`) can stop it, resume it or rename devices. The page has no login, so do not expose the port beyond a network you trust.
 
 ## Setup assistant (Claude skill)
 
@@ -118,6 +142,7 @@ Everything has a default, so a config file is optional. To set your own line nam
 - propose and, with your approval, apply matching W30E settings: line speeds, load balancing, link detection, DHCP, address reservations and limits.
 
 You type all passwords yourself, and nothing on the router changes without your yes.
+
 ## Troubleshooting
 
 | You see | What it means |
@@ -134,9 +159,10 @@ You type all passwords yourself, and nothing on the router changes without your 
 | `collector.py` | Polls the routers and serves the page and `/api/state` |
 | `index.html` | The dashboard page |
 | `dsl_router.py` | Reads DSL status from Huawei DSL modems |
-| `secret_store.py` | DPAPI-encrypted password storage |
-| `dashboard.pyw` | Launcher without a console window |
-| `start-dashboard.cmd`, `wandash.cmd` | Launchers with a console, and the global command |
+| `secret_store.py` | Password storage: DPAPI on Windows, an owner-only file or environment variables elsewhere |
+| `dashboard.pyw` | Launcher without a console window (Windows) |
+| `start-dashboard.cmd`, `wandash.cmd` | Launchers with a console, and the global command (Windows) |
+| `wandash.sh` | The same command for Linux and Android |
 | `config.example.json` | Template for `config.json` |
 | `make_icon.py`, `dashboard.ico` | App icon |
 | `docs/dashboard.png` | Screenshot used above |

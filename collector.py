@@ -5,10 +5,11 @@ one hour of history in memory, and serves the dashboard on http://127.0.0.1:8088
 
 Safety:
 - Only names starting with "get" (plus the login call) are ever sent to the router.
-- The password comes from the W30E_PASSWORD environment variable, the encrypted saved
-  file or a prompt. It is never written to the page or the log, and never to disk in plain text.
+- The password comes from the W30E_PASSWORD environment variable, the saved file (encrypted
+  with DPAPI on Windows; an owner-only 0600 file on Linux/Android) or a prompt. It is never
+  written to the page or the log.
 - The page is served to this PC and to the local network (DASH_ALLOW); set DASH_BIND=127.0.0.1 for this PC only.
-  Only this PC can stop, resume or rename; everyone else gets a read-only view.
+  Only this machine (and anything in DASH_ADMIN) can stop, resume or rename; everyone else gets a read-only view.
 
 Run:  python collector.py            (asks for the W30E admin password)
       python collector.py --check    (log in once, print a summary, exit)
@@ -30,7 +31,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APP_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MultiWAN-Dashboard"
+from secret_store import APP_DIR   # settings, labels, log and passwords: %LOCALAPPDATA%\MultiWAN-Dashboard on Windows, ~/.config/multiwan-dashboard elsewhere (DASH_HOME overrides)
 
 
 def _load_config():
@@ -607,7 +608,7 @@ def ensure_we_passwords(gui):
                 r.logout()
         prompt = (f"The saved {label} password didn't work (changed, or someone is logged in to {label} right now).\n" if changed else "") + \
                  f"{label} router admin password ({host}).\nLeave empty to skip the live line speed for {label}."
-        pw = _gui_password(prompt) if gui else getpass.getpass(f"{label} ({host}) admin password, Enter to skip: ")
+        pw = _ask_password(prompt, gui, f"{label} ({host}) admin password, Enter to skip: ", f"{name.upper()}_PASSWORD")
         if not pw:
             continue
         r = dsl_router.DSLRouter(host, pw)
@@ -687,6 +688,10 @@ import socket
 
 BIND = os.environ.get("DASH_BIND", "0.0.0.0")                  # listen on the office network too
 OFFICE_NET = ipaddress.ip_network(os.environ.get("DASH_ALLOW") or CONFIG.get("allow") or LAN_PREFIX + "0/24")  # who may view
+# Who may stop, resume and rename besides the machine the dashboard runs on. Empty by default. On a
+# phone or server nobody sits at that machine, so list your own PC here: DASH_ADMIN=192.168.1.251
+ADMIN_NETS = [ipaddress.ip_network(x.strip(), strict=False)
+              for x in (os.environ.get("DASH_ADMIN") or ",".join(CONFIG.get("admin", []))).split(",") if x.strip()]
 
 
 def lan_ip():
@@ -711,8 +716,8 @@ class Handler(BaseHTTPRequestHandler):
             addr = ipaddress.ip_address(ip)
         except ValueError:
             return "denied"
-        if addr.is_loopback:
-            return "local"
+        if addr.is_loopback or any(addr in n for n in ADMIN_NETS):
+            return "local"          # may stop, resume and rename
         return "remote" if addr in OFFICE_NET else "denied"
 
     def handle_one_request(self):
@@ -873,6 +878,18 @@ def demo_state():
         STATE.history.extend(history)
 
 
+def _ask_password(gui_message, gui, console_prompt, env_name):
+    """Ask for a password: a small window (desktop shortcut), or the console. With neither (a
+    background service on a phone or server) nothing can be asked, so say how to give it instead."""
+    if gui:
+        return _gui_password(gui_message)
+    if sys.stdin is not None and sys.stdin.isatty():
+        return getpass.getpass(console_prompt)
+    log(f"no password and no terminal to ask in: run `python3 collector.py` once in a terminal "
+        f"to save it, or set {env_name}")
+    return None
+
+
 def _gui_password(message):
     """Small password window, used when there is no console (desktop shortcut)."""
     import tkinter as tk
@@ -911,7 +928,7 @@ def connect(gui=False):
     message = f"W30E admin password ({ROUTER}):"
     for attempt in range(3):
         if not password:
-            password = _gui_password(message) if gui else getpass.getpass(f"W30E admin password for {ROUTER}: ")
+            password = _ask_password(message, gui, f"W30E admin password for {ROUTER}: ", "W30E_PASSWORD")
             source = "typed"
             if not password:
                 return None  # cancelled
@@ -933,7 +950,8 @@ def connect(gui=False):
         if source == "typed":
             try:
                 secret_store.save(password)
-                log(f"password saved (encrypted for this Windows user) in {secret_store.SECRET_FILE}")
+                log(f"password saved in {secret_store.SECRET_FILE}" +
+                    (" (encrypted for this Windows user)" if os.name == "nt" else " (readable only by this user)"))
             except OSError as e:
                 log(f"could not save the password: {e}")
         return router
