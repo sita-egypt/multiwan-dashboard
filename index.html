@@ -431,16 +431,17 @@ function startEdit(mac, tr){
   cell.innerHTML = `<div class="dev"><span class="dico">${devIcon(c.dtype)}</span><div class="edit">
     <input id="ed-name" maxlength="40" value="${esc(c.name)}" placeholder="${esc(c.routerName || c.name)}" aria-label="Device name">
     <select id="ed-type" aria-label="Device type"><option value="">Auto (guess)</option>${Object.entries(TYPE_NAME).map(([k, v]) => `<option value="${k}"${c.typeSet && c.dtype === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <select id="ed-pin" aria-label="Pinned to line" data-tip="Only if you pinned this device to one line in the gateway's Multi-WAN Policy: its bar then takes that line's colour"><option value="">Not pinned</option>${STATE.snapshot.lines.map(l => `<option value="${l.id}"${c.pinLine === l.id ? ' selected' : ''}>Pinned to ${esc(l.name)}</option>`).join('')}</select>
     <button class="btn save">Save</button><button class="btn ghost cancel">Cancel</button></div></div>`;
   const i = $('#ed-name'); i.focus(); i.select();
 }
 function cancelEdit(){ editMac = null; render(); }
 async function saveEdit(){
-  const mac = editMac, name = $('#ed-name').value.trim(), type = $('#ed-type').value;
+  const mac = editMac, name = $('#ed-name').value.trim(), type = $('#ed-type').value, pin = $('#ed-pin').value;
   const c = [...STATE.snapshot.clients, ...(STATE.snapshot.offline || [])].find(x => x.mac === mac);
   /* a name equal to the router's own name is not an override */
   const keep = name && name !== (c.routerName || (c.custom ? '' : c.name)) ? name : '';
-  try { await fetch('/api/device', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac, name: keep, type})}); } catch(e) {}
+  try { await fetch('/api/device', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({mac, name: keep, type, pin})}); } catch(e) {}
   editMac = null; inflight = false; load();
 }
 

@@ -345,13 +345,18 @@ class Labels:
         with self.lock:
             return dict(self.data)
 
-    def set(self, mac, name, dtype):
+    def set(self, mac, name, dtype, pin=False):
+        """pin: False = leave the saved pin alone; None or 0 = clear it; a line number = pin to that line."""
         with self.lock:
             entry = {}
             if name:
                 entry["name"] = name
             if dtype in DEVICE_TYPES:
                 entry["type"] = dtype
+            old_pin = self.data.get(mac, {}).get("pin")
+            new_pin = old_pin if pin is False else pin
+            if new_pin:
+                entry["pin"] = int(new_pin)
             self.data[mac] = entry   # even an empty entry: saving a device confirms it (clears "new")
             LABELS_FILE.parent.mkdir(parents=True, exist_ok=True)
             tmp = LABELS_FILE.with_suffix(".tmp")
@@ -406,6 +411,8 @@ def with_labels(snap, viewer_ip=None):
             d["routerName"] = c.get("name")
             d["name"] = o["name"]
         d["custom"] = bool(o.get("name"))
+        if o.get("pin"):   # pinned on the dashboard: wins over the config/env list
+            d["pinLine"] = o["pin"]
         return d
     s = dict(snap)
     s["clients"] = [one(c) for c in snap.get("clients") or []]
@@ -805,7 +812,13 @@ class Handler(BaseHTTPRequestHandler):
                 dtype = str(req.get("type", ""))
                 if not _MAC_RE.match(mac):
                     raise ValueError("bad MAC")
-                LABELS.set(mac, name, dtype)
+                pin = False                      # a request without "pin" keeps the saved one
+                if "pin" in req:
+                    raw = req.get("pin")
+                    pin = None if raw in (None, "", 0, "0") else int(raw)
+                    if pin is not None and pin not in LINES:
+                        raise ValueError("unknown line")
+                LABELS.set(mac, name, dtype, pin)
             except (ValueError, TypeError, OSError):
                 self._send(400, b'{"ok":false}', "application/json")
                 return

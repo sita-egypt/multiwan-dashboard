@@ -132,7 +132,10 @@ Everything has a default, so a config file is optional. To set your own line nam
 The gateway reports how fast each device is going, and how busy each line is, but not which line a device's traffic used, and it spreads each device over all lines. So the card shows two things:
 
 - A strip and legend with the **current split across your lines** (for the download or upload ranking you have selected).
-- A **line colour only for devices you pinned** to one line in the gateway's Multi-WAN Policy. Give the dashboard the same list (`pins` in the config, or `DASH_PINS`) and their bar and a small tag take that line's colour. Every other device has a neutral bar, meaning "spread over lines".
+- A **line colour only for devices you pinned** to one line in the gateway's Multi-WAN Policy. Tell the dashboard about them and their bar and a small tag take that line's colour. Every other device has a neutral bar, meaning "spread over lines". Two ways to tell it:
+
+- **On the page (easiest, and the only way on a host where you can't edit the files, such as a Homedroid deployment).** In **All devices**, click a device's pencil and choose **Pinned to …**. It is saved with the device's name, so it survives restarts and redeploys. Only the machine running the dashboard and the addresses in `admin` can change it.
+- **In the settings:** `pins` in the config, or `DASH_PINS`. A pin chosen on the page wins over these.
 
 The list is yours to keep in step with the policy: the dashboard cannot read the policy, so it does not notice if you change a pin on the gateway.
 
