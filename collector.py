@@ -103,6 +103,24 @@ OFFICE_UP_LIMIT_MBPS = float(CONFIG.get("office_up_limit_mbps", 0))             
 GUEST_PREFIX = CONFIG.get("guest_prefix", "192.168.168.")   # the W30E's guest network
 INFRA = {m.upper(): n for m, n in (CONFIG.get("infra") or {}).items()}   # known network gear by MAC: {"AA:BB:..": "Hall AP"}
 
+# Devices you pinned to one line in the gateway's Multi-WAN Policy, so the dashboard can colour their bar
+# with that ISP's colour. The gateway doesn't report which line a device uses, so this list is yours to keep
+# in step with the policy. Config: "pins": {"192.168.1.251": 1}  or  DASH_PINS="192.168.1.251=1,AA:BB:CC:DD:EE:FF=2"
+def _parse_pins():
+    raw = dict(CONFIG.get("pins") or {})
+    for part in (os.environ.get("DASH_PINS") or "").split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            raw[k.strip()] = v.strip()
+    pins = {}
+    for k, v in raw.items():
+        try:
+            pins[k.strip().upper()] = int(v)
+        except (TypeError, ValueError):
+            pass
+    return pins
+PINS = _parse_pins()
+
 BUSY_SHARE = 0.85      # a line above 85% of capacity...
 BUSY_SAMPLES = max(1, 30 // POLL_S)  # ...for 30 s is "busy"
 HOG_SHARE = 0.6        # one device using >60% of a line's upload capacity
@@ -464,6 +482,7 @@ def poll_once(router):
             "sessions": int(c.get("hostConnectCount") or 0),
             "onlineMin": int(c.get("onlineTime") or 0),
             "hog": run >= BUSY_SAMPLES, "online": True,
+            "pinLine": PINS.get((c.get("hostIP") or "").upper()) or PINS.get(mac),
         })
     clients.sort(key=lambda c: c["down"] + c["up"], reverse=True)
     offline.sort(key=lambda c: c["name"].lower())
@@ -818,7 +837,8 @@ def demo_state():
         l["adminUrl"] = admin_url(l["id"])
     def c(name, ip, kind, band, down, up, total, sess, mins, hog=False):
         return {"name": name, "ip": ip, "mac": "02:00:00:00:00:%02X" % last_octet(ip), "kind": kind, "band": band,
-                "down": down, "up": up, "totalMB": total, "sessions": sess, "onlineMin": mins, "hog": hog}
+                "down": down, "up": up, "totalMB": total, "sessions": sess, "onlineMin": mins, "hog": hog,
+                "pinLine": PINS.get(ip.upper())}
     clients = [
         c("Finance-Laptop", "192.168.1.34", "office", "5 GHz", 9.8, 0.4, 1840.2, 212, 245),
         c("Ahmed-PC", "192.168.1.58", "office", "wired", 3.1, 4.2, 920.5, 340, 390, hog=True),

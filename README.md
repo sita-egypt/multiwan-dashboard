@@ -116,6 +116,7 @@ Everything has a default, so a config file is optional. To set your own line nam
 | `W30E_PASSWORD` | none | Gateway password, instead of the prompt or saved file |
 | `DSL1_PASSWORD`, `DSL2_PASSWORD` | none | The DSL modems' passwords, the same way |
 | `DASH_ADMIN` | none | Comma-separated addresses that may stop, resume and rename (overrides `admin`) |
+| `DASH_PINS` | none | Devices you pinned to one line in the gateway's Multi-WAN Policy, as `address=line` pairs, e.g. `192.168.1.251=1,AA:BB:CC:DD:EE:FF=2` (adds to `pins`) |
 | `DASH_HOME` | `%LOCALAPPDATA%\MultiWAN-Dashboard` or `~/.config/multiwan-dashboard` | Folder for settings, labels, log and saved passwords |
 | `LTE_HOST` | `192.168.8.1` | 4G router address(es), comma separated |
 | `DASH_PORT` | `8088` | Web port |
@@ -125,6 +126,15 @@ Everything has a default, so a config file is optional. To set your own line nam
 | `DASH_RENEW_S` | `1140` | Seconds before the dashboard renews its gateway login |
 | `DASH_CONFIG` | app folder | Path to a `config.json` |
 | `DASH_CONFIG_JSON` | none | The whole config as one line of JSON, instead of a file (for hosts such as Homedroid deployments where you only fill in environment variables) |
+
+## Line colours on "Top users now"
+
+The gateway reports how fast each device is going, and how busy each line is, but not which line a device's traffic used, and it spreads each device over all lines. So the card shows two things:
+
+- A strip and legend with the **current split across your lines** (for the download or upload ranking you have selected).
+- A **line colour only for devices you pinned** to one line in the gateway's Multi-WAN Policy. Give the dashboard the same list (`pins` in the config, or `DASH_PINS`) and their bar and a small tag take that line's colour. Every other device has a neutral bar, meaning "spread over lines".
+
+The list is yours to keep in step with the policy: the dashboard cannot read the policy, so it does not notice if you change a pin on the gateway.
 
 ## How it works
 

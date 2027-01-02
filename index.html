@@ -116,6 +116,13 @@ button.pill:hover{background:var(--soft)}
 .rrow .bar{position:absolute;left:10px;right:10px;bottom:5px;height:3px;border-radius:2px;background:var(--line)}
 .rrow .bar i{display:block;height:100%;border-radius:2px;background:var(--accent);opacity:.75}
 .rrow.flag .bar i{background:var(--warn);opacity:1}
+.rmix{margin:2px 10px 12px}
+.rmix .strip{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line)}
+.rmix .strip i{display:block;height:100%}
+.rmix .key{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--ink2)}
+.rmix .key b{color:var(--ink);font-weight:500;margin-left:3px}
+.rmix .key i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.rmix .note{margin-top:6px;font-size:12px;color:var(--muted)}
 .rhead{display:grid;grid-template-columns:1fr auto 56px;gap:10px;padding:0 10px 6px;font-size:12px;color:var(--muted)}
 .rhead span:nth-child(n+2){text-align:right}
 .av{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:600;flex:none;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
@@ -271,6 +278,7 @@ th .ar{opacity:0;margin-left:4px}
           <button aria-pressed="false" data-rank="up">Upload</button>
         </div>
       </div>
+      <div id="rank-mix" class="rmix"></div>
       <div class="rhead"><span>Device</span><span id="rank-unit">Mbps</span><span>Share</span></div>
       <div class="rank" id="rank"></div>
     </div>
@@ -519,12 +527,22 @@ function render(){
   const users = s.clients.filter(c => c.kind !== 'infra');
   const total = users.reduce((a, c) => a + c[rankBy], 0);
   const top = [...users].sort((a, b) => b[rankBy] - a[rankBy]).slice(0, 6);
+  /* How the traffic is split across the ISP lines right now. The gateway doesn't say which line a device uses,
+     so only devices pinned to one line (config "pins") take that line's colour; the rest are neutral. */
+  const mixTotal = s.lines.reduce((a, l) => a + l[rankBy], 0);
+  const lineById = Object.fromEntries(s.lines.map(l => [l.id, l]));
+  $('#rank-mix').innerHTML = !mixTotal ? '' :
+    `<div class="strip" aria-hidden="true">${s.lines.map(l => `<i style="width:${(100*l[rankBy]/mixTotal).toFixed(1)}%;background:${LINE_C[l.id] || 'var(--muted)'}"></i>`).join('')}</div>
+     <div class="key">${s.lines.map(l => `<span><i style="background:${LINE_C[l.id] || 'var(--muted)'}"></i>${esc(l.name)}<b>${Math.round(100*l[rankBy]/mixTotal)}%</b></span>`).join('')}
+     <span><i style="background:var(--muted)"></i>spread over lines</span></div>`;
   $('#rank').innerHTML = !users.length ? `<div class="empty">Devices appear here once they connect</div>` : top.map(c => {
     const share = total ? c[rankBy]/total : 0, flag = hogs.has(c.mac);
+    const pin = c.pinLine && lineById[c.pinLine] ? lineById[c.pinLine] : null;
+    const barC = pin ? (LINE_C[pin.id] || 'var(--muted)') : 'var(--muted)';
     return `<div class="rrow ${flag ? 'flag' : ''}" data-tip-html="<b>${fmtM(c.down)} ↓ · ${fmtM(c.up)} ↑ Mbps</b><span class='m'>${esc(c.ip)} · ${esc(c.band)} · ${esc(KIND[c.kind])}</span>">
-      <div class="nm"><span class="av" style="background:color-mix(in srgb,${GROUP_C[c.kind]} 15%,transparent);color:color-mix(in srgb,${GROUP_C[c.kind]} 85%,var(--ink))">${esc((c.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()||'?')}</span><span class="t">${esc(c.name)}</span>${c.kind !== 'office' ? gchip(c.kind) : ''}${flag ? '<span class="chip warn">▲ Heavy upload</span>' : ''}</div>
+      <div class="nm"><span class="av" style="background:color-mix(in srgb,${GROUP_C[c.kind]} 15%,transparent);color:color-mix(in srgb,${GROUP_C[c.kind]} 85%,var(--ink))">${esc((c.name||'?').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()||'?')}</span><span class="t">${esc(c.name)}</span>${c.kind !== 'office' ? gchip(c.kind) : ''}${pin ? `<span class="chip" style="background:color-mix(in srgb,${barC} 16%,transparent);color:color-mix(in srgb,${barC} 80%,var(--ink))" data-tip="Pinned to ${esc(pin.name)} in the gateway's Multi-WAN Policy">${esc(pin.name)}</span>` : ''}${flag ? '<span class="chip warn">▲ Heavy upload</span>' : ''}</div>
       <div class="v num">${fmtM(c[rankBy])}</div><div class="p num">${share < .001 ? '<0.1%' : Math.round(share*100) + '%'}</div>
-      <div class="bar"><i style="width:${(share*100).toFixed(1)}%;${flag ? '' : 'background:' + GROUP_C[c.kind]}"></i></div></div>`; }).join('') +
+      <div class="bar"><i style="width:${(share*100).toFixed(1)}%;${flag ? '' : 'background:' + barC}"></i></div></div>`; }).join('') +
     (total === 0 && users.length ? `<div class="empty">No ${rankBy === 'down' ? 'download' : 'upload'} traffic right now</div>` : '');
 
   /* chart */
